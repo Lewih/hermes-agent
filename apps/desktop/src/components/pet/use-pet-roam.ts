@@ -142,6 +142,20 @@ export function usePetRoam({
 
     const rendererPaused = () => pauseController?.isPaused() ?? document.visibilityState === 'hidden'
 
+    // Hidden mid-move: drop the move, not just its pose. Clearing the signals alone left `phase` on
+    // walk, so on return the pet finished the stride gliding on its rest pose (and faced the rest
+    // facing, often backwards). The next beat re-plans from where it is; a pet left mid-air falls.
+    const haltForPause = () => {
+      if (phase !== 'pause') {
+        phase = 'pause'
+        pendingHop = null
+        pauseUntil = performance.now() + rand(400, 1200)
+        commit({ ...cur })
+      }
+
+      signal(null, 0)
+    }
+
     const cancelRaf = () => {
       if (raf !== 0) {
         window.cancelAnimationFrame(raf)
@@ -190,7 +204,7 @@ export function usePetRoam({
       last = performance.now()
 
       if (rendererPaused()) {
-        signal(null, 0)
+        haltForPause()
 
         return
       }
@@ -273,8 +287,12 @@ export function usePetRoam({
       raf = 0
       pauseTimer = 0
 
-      if (stopped || rendererPaused()) {
-        signal(null, 0)
+      if (stopped) {
+        return
+      }
+
+      if (rendererPaused()) {
+        haltForPause()
 
         return
       }
