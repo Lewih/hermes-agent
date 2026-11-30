@@ -27,6 +27,7 @@ import { readKey, writeKey } from '@/lib/storage'
 import { dispatchPluginNativeNotification, type PluginNativeNotificationInput } from '@/store/native-notifications'
 import {
   $petActive,
+  $petAsleep,
   clearPetReaction,
   onPetInteract,
   type PetInteractInfo,
@@ -113,6 +114,8 @@ export interface PluginPet {
   /** True while a pet is installed and shown (in-window or popped out). A
    *  plugin can fall back to its own chip or pane while this is false. */
   visible: ReadableAtom<boolean>
+  /** True while the pet naps (pets whose pet.json declares `behaviors.sleep`). */
+  asleep: ReadableAtom<boolean>
   /** Hear the user handle the in-window pet (see the SDK docs). Returns an unsubscribe; removed on unload. */
   onInteract: (listener: (kind: PetInteraction, info: PetInteractInfo) => void) => () => void
   /** Briefly play a state's row (see the SDK docs). Returns a cancel; cleared on unload. */
@@ -328,6 +331,7 @@ function createPluginPet(pluginId: string, track: (dispose: () => void) => () =>
       return sayPetMessage(pluginId, $pluginRecords.get()[pluginId]?.name ?? pluginId, text, options)
     },
     visible: $petActive,
+    asleep: $petAsleep,
     onInteract: listener => track(onPetInteract(listener)),
     react: (state, options) => {
       trackOnce()

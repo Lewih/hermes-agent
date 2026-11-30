@@ -425,6 +425,9 @@ export const $petState = computed(
   }
 )
 
+/** The pet is napping (`ctx.pet.asleep`): what the user sees, so a turn or a touch ends it. */
+export const $petAsleep = computed($petState, state => state === 'sleep')
+
 // Failed / waiting-on-you need the user, and a sleeping pet stays asleep until
 // something real wakes it: a plugin reaction never shows over them.
 const REACTION_BLOCKED: ReadonlySet<PetState> = new Set<PetState>(['failed', 'waiting', 'sleep'])

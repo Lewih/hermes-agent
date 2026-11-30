@@ -1425,6 +1425,7 @@ ctx.files.readText(folder, 'notes/a.md')   // folder = 'data' or a granted folde
 ctx.pet.say(text, { id?, tone?, ttlMs? })   // line in the core pet's speech bubble → disposer
 ctx.pet.clear(id?)                         // drop one line (or all of yours)
 ctx.pet.visible                            // ReadableAtom<boolean> — is a pet on screen?
+ctx.pet.asleep                             // ReadableAtom<boolean> — is the pet napping?
 ctx.pet.onInteract((kind, { asleep }) => …) // 'poke' | 'pickup' | 'drop' | 'land' → unsubscribe
 ctx.pet.react('jump', { ms? })             // briefly play a state's row → cancel
 ctx.runAction('view.showBrowser')          // run a built-in app action → { ok: true } | { ok: false, reason, error }
@@ -1781,6 +1782,7 @@ interface PluginPet {
   say(text: string, options?: { id?: string; tone?: 'info' | 'wait' | 'error'; ttlMs?: number }): () => void
   clear(id?: string): void
   visible: ReadableAtom<boolean>
+  asleep: ReadableAtom<boolean>
   onInteract(listener: (kind: 'poke' | 'pickup' | 'drop' | 'land', info: { asleep: boolean }) => void): () => void
   react(state: PetState, options?: { ms?: number }): () => void
 }
@@ -1829,6 +1831,9 @@ register(ctx) {
   only for pets whose `pet.json` maps `fall`). The second argument,
   `{ asleep }`, says whether the pet was asleep when touched (touching it wakes
   it). Removed when your plugin unloads.
+- **`asleep`** is true while the pet naps (only pets whose `pet.json` declares
+  `behaviors.sleep`). It turns false the moment anything wakes it (a turn, a
+  touch), so time sleepy lines from it instead of your own timer.
 - **`react(state, { ms? })`** plays a state's row for `ms` (default one
   animation loop, capped at 10 s) over idle and working, never over
   `failed`, `waiting` or a sleeping pet. The latest reaction from any plugin wins; the

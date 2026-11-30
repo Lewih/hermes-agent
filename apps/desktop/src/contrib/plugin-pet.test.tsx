@@ -222,6 +222,21 @@ describe('ctx.pet.onInteract / ctx.pet.react', () => {
     other.unload()
   })
 
+  it('asleep follows the nap, so a plugin can time sleepy lines without its own timer', () => {
+    const { ctx, unload } = plugin()
+    const seen: boolean[] = []
+    const off = ctx.pet.asleep.listen(v => seen.push(v))
+
+    expect(ctx.pet.asleep.get()).toBe(false)
+    act(() => $petActivity.set({ sleepy: true }))
+    expect(ctx.pet.asleep.get()).toBe(true)
+    act(() => $petActivity.set({ sleepy: true, busy: true })) // a turn outranks the nap
+    act(() => $petActivity.set({}))
+    expect(seen).toEqual([true, false])
+    off()
+    unload()
+  })
+
   it('plays a state briefly and is cleared when the plugin unloads', () => {
     vi.useFakeTimers()
     setPetInfo({ ...PET, loopMs: 800 })
