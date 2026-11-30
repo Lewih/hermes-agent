@@ -38,6 +38,7 @@ class PetSpec:
     hold: dict[str, float] = field(default_factory=dict)  # state -> seconds each cycled row holds
     warnings: tuple[str, ...] = ()  # what cleaning dropped or clamped, for ``hermes pets doctor``
     costumes: dict[str, dict] = field(default_factory=dict)  # local: name -> {"rows": [...], "intro": row}
+    facing: str = "left"  # which way the art looks; the desktop mirrors relative to it
 
     def row_index(self, state: PetState | str) -> int:
         """Row for *state*: its first declared override (terminals don't cycle), else the standard mapping."""
@@ -57,6 +58,8 @@ class PetSpec:
         if self.costumes:  # local
             out["costumes"] = {k: {"rows": list(v["rows"]), **({"intro": v["intro"]} if v.get("intro") else {})}
                                for k, v in self.costumes.items()}
+        if self.facing == "right":  # left is the default: only the exception ships
+            out["facing"] = "right"
         return out
 
 
@@ -165,6 +168,15 @@ def _clean_costumes(raw, rows: tuple[str, ...]) -> dict[str, dict]:
     return out
 
 
+def _clean_facing(raw, warnings: list[str]) -> str:
+    """``pet.json`` ``facing``: ``"left"`` (default, the petdex convention) or ``"right"``."""
+    facing = raw.strip().lower() if isinstance(raw, str) else raw
+    if facing in (None, "left", "right"):
+        return facing or "left"
+    warnings.append(f"facing: {raw!r} is not 'left' or 'right'; left assumed")
+    return "left"
+
+
 def _file_version(path: str | Path) -> tuple:
     """:func:`utils.file_cache_version` (catches same-tick rewrites) for regular files, stat-only otherwise (its
     digest would open a FIFO / device); ``()`` when the file is missing."""
@@ -188,7 +200,8 @@ def _spec_cached(sheet_path: str, row_count: int, _json_version: tuple) -> PetSp
     rows = _clean_rows(meta.get("stateRows"), row_count, warnings) or tuple(state_rows_for_grid(row_count))
     spec = _clean_behaviors(meta.get("behaviors"), rows, warnings)
     costumes = _clean_costumes(meta.get("costumes"), rows)  # local
-    return dataclasses.replace(spec, costumes=costumes) if costumes else spec
+    facing = _clean_facing(meta.get("facing"), warnings)
+    return dataclasses.replace(spec, costumes=costumes, facing=facing, warnings=tuple(warnings))
 
 
 def pet_spec(sheet_path: str | Path, row_count: int | None = None) -> PetSpec:

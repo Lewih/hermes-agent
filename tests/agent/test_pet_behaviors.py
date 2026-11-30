@@ -226,3 +226,12 @@ def test_costumes_group_rows_and_name_an_intro(tmp_path):
         "party": {"rows": ["smiling"], "intro": "party-hat"},
         "plain": {"rows": ["review"]},
     }
+
+
+@pytest.mark.parametrize(("declared", "payload"), [("right", {"facing": "right"}), (" Right ", {"facing": "right"}),
+                                                ("left", {}), (None, {}), ("up", {}), (7, {})])
+def test_facing_ships_only_a_right_facing_hint(tmp_path, declared, payload):
+    meta = {} if declared is None else {"facing": declared}
+    spec = behaviors.pet_spec(_sheet(tmp_path, 9, meta))
+    assert spec.payload() == payload  # left is the default art direction: nothing to ship
+    assert bool(spec.warnings) == (declared in ("up", 7))  # a bad value is reported, never fatal

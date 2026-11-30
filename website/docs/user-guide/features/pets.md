@@ -254,6 +254,11 @@ Both fields are optional. A pet without them renders exactly as before.
 
   A row belongs to the first costume that lists it. Rows outside every costume
   keep the previous look. Terminals don't play intros.
+- **`facing`** (optional, top level): `"left"` (default, the petdex
+  convention) or `"right"`, the way the sheet's art looks. The desktop mirrors
+  relative to it, so a right-facing pet still faces inward at rest and toward
+  its travel in poses. The `running-left` / `running-right` rows always keep
+  their own direction.
 - Roaming always walks with the `running-left` / `running-right` rows, so
   remapping `run` to stationary rows means the pet only runs while it actually
   moves across the window. Roaming hops use the sheet's own `jumping` row, even
