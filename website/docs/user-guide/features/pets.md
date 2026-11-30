@@ -257,12 +257,12 @@ Both fields are optional. A pet without them renders exactly as before.
 - **`facing`** (optional, top level): `"left"` (default, the petdex
   convention) or `"right"`, the way the sheet's art looks. The desktop mirrors
   relative to it, so a right-facing pet still faces inward at rest and toward
-  its travel in poses. The `running-left` / `running-right` rows always keep
-  their own direction.
-- Roaming always walks with the `running-left` / `running-right` rows, so
-  remapping `run` to stationary rows means the pet only runs while it actually
-  moves across the window. Roaming hops use the sheet's own `jumping` row, even
-  when `jump` is remapped.
+  its travel in poses; the `running-left` / `running-right` rows keep their
+  own direction.
+- Roaming always walks on the sheet's own running rows (`running-left` /
+  `running-right`, else `running`), never on rows `run` is remapped to, so a
+  pet never slides across the window on a stationary row. Roaming hops use the
+  sheet's own `jumping` row, even when `jump` is remapped.
 - **`sleep`** is opt-in. Only a pet that declares it dozes off after
   `afterSeconds` at rest (clamped to 10 s–24 h). Any activity wakes it.
   Without the entry the pet just idles.

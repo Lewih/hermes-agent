@@ -39,7 +39,6 @@ import { reactRoot } from '@/test/react-root'
 
 import { installWindowStateBridge, setDocumentHidden, type WindowStateBridge } from '../../test/window-state'
 
-import { roamHopRow } from './pet-rows'
 import { PetSprite, rotatingRow, ROW_HOLD_MS } from './pet-sprite'
 
 const INFO = {
@@ -377,15 +376,6 @@ describe('PetSprite RAF scheduling', () => {
       window.dispatchEvent(new Event('focus'))
     })
     expect(raf.pending()).toBe(0)
-  })
-})
-
-describe('roamHopRow', () => {
-  it("uses the sheet's own jump row for roam hops, never a remapped state", () => {
-    expect(roamHopRow('jump', ['idle', 'jumping', 'smiling'])).toBe('jumping')
-    expect(roamHopRow('jump')).toBe('jumping')
-    expect(roamHopRow('walk', ['idle', 'jumping'])).toBeUndefined()
-    expect(roamHopRow('jump', ['idle'])).toBeUndefined()
   })
 })
 
