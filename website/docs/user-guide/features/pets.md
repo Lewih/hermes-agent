@@ -82,7 +82,8 @@ hermes pets doctor
 `hermes pets show` flags:
 
 - `--state` — play a single state (`idle`, `wave`, `run`, `failed`, `review`,
-  `jump`).
+  `jump`; the opt-in `sleep`, `poke`, `wake`, `held`, `fall`, `land` show the row the
+  pet's `pet.json` maps, else `idle`).
 - `--cycle` — cycle through every state.
 - `--once` — play once instead of looping.
 - `--mode` — override the render protocol (`kitty`, `iterm`, `sixel`,
@@ -208,6 +209,76 @@ display:
   terminal rendering while keeping the pet on the desktop.
 - **`unicode_cols`** pins the terminal column width independently of `scale`;
   leave it at `0` to derive width from `scale`.
+
+## Custom rows and behaviors (`pet.json`)
+
+A pet can ship rows beyond the standard atlas and choose which states use them.
+Both fields are optional. A pet without them renders exactly as before.
+
+```json
+{
+  "id": "capy-plus",
+  "spritesheetPath": "spritesheet.webp",
+  "stateRows": ["idle", "running-right", "running-left", "waving", "jumping",
+                "failed", "waiting", "running", "review",
+                "sleeping", "smiling", "crying"],
+  "behaviors": {
+    "failed": { "row": "crying" },
+    "wave":   { "row": "smiling" },
+    "jump":   { "row": "smiling" },
+    "run":    { "rows": ["tinkering", "dancing", "juggling"] },
+    "sleep":  { "row": "sleeping", "afterSeconds": 300 }
+  }
+}
+```
+
+- **`stateRows`** names every row from top to bottom. If it is missing, has
+  duplicates, or lists more rows than the sheet has, Hermes infers the
+  taxonomy from the sheet height as usual.
+- **`behaviors`** maps a pet state (`idle`, `wave`, `run`, `failed`, `review`,
+  `jump`, `waiting`, `sleep`) to one of the pet's rows (`row`), or to several
+  (`rows`). The desktop rotates through a list every few loops in a shuffled
+  order without repeats; terminals show the first row. Unknown rows and states
+  are ignored; `hermes pets doctor` lists what it ignored or clamped.
+- **`costumes`** (optional, top level) groups rows that share a look, such as a
+  hat, and can name a once-only `intro` row. When the desktop switches to a row
+  whose costume differs from the last one shown, it plays that intro once
+  before looping the new row, e.g. a puff of smoke and a hat swap:
+
+  ```json
+  "costumes": {
+    "top":   { "rows": ["idle", "waving", "review"], "intro": "top-hat" },
+    "party": { "rows": ["smiling"], "intro": "party-hat" }
+  }
+  ```
+
+  A row belongs to the first costume that lists it. Rows outside every costume
+  keep the previous look. Terminals don't play intros.
+- Roaming always walks with the `running-left` / `running-right` rows, so
+  remapping `run` to stationary rows means the pet only runs while it actually
+  moves across the window. Roaming hops use the sheet's own `jumping` row, even
+  when `jump` is remapped.
+- **`sleep`** is opt-in. Only a pet that declares it dozes off after
+  `afterSeconds` at rest (clamped to 10 s–24 h). Any activity wakes it.
+  Without the entry the pet just idles.
+- **Handling** (desktop app, in-window pet): map any of these to make the pet
+  react when you touch it. Each is opt-in; an unmapped one keeps today's
+  behavior.
+
+  | State | Plays | Without it |
+  | --- | --- | --- |
+  | `poke` | once, when you click the pet without dragging | no click reaction |
+  | `wake` | once, when you poke a sleeping pet | the `poke` row |
+  | `held` | while you drag it | the usual row |
+  | `fall` | when released above the ground: it drops onto the floor or ledge below | it hops down if roaming is on, else stays put |
+  | `land` | once, on touchdown after a `fall` | no landing row |
+
+  These outrank agent activity (and costume intros) on the sprite while they
+  last, but never hide an approval or clarify prompt. With reduced motion on, a
+  drop snaps to the ground instead of falling.
+
+The CLI, TUI and desktop app all read the same file, so a custom pet behaves the
+same on every surface.
 
 ## Troubleshooting
 

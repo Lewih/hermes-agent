@@ -1,7 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 
 import { createRendererLoopPauseController } from '@/lib/renderer-loop-pause'
-import { $petState, type PetInfo, type PetState } from '@/store/pet'
+import { $petPosing, $petSpriteTarget, type PetInfo, type PetSpriteTarget, type PetState } from '@/store/pet'
+
+import { DEFAULT_STATE_ROWS } from './pet-rows'
 
 const DEFAULT_FRAME_W = 192
 const DEFAULT_FRAME_H = 208
@@ -52,27 +54,48 @@ function useDevicePixelRatio(): number {
   return ratio
 }
 
-// Mirrors agent.pet.constants.CODEX_STATE_ROWS (Petdex current taxonomy).
-export const DEFAULT_STATE_ROWS = [
-  'idle',
-  'running-right',
-  'running-left',
-  'waving',
-  'jumping',
-  'failed',
-  'waiting',
-  'running',
-  'review'
-]
+/** Default hold for each row of a state that cycles several (pet.json `holdSeconds`). */
+export const ROW_HOLD_MS = 30_000
 
-const STATE_ALIASES: Record<PetState, string[]> = {
+// local: random-walk rotation (never repeats a row back-to-back)
+const ROTATION_EPOCH_SLOTS = 1024
+
+const slotHash = (n: number) => (Math.imul(n ^ 0x5bd1e995, 0x9e3779b1) >>> 0) % 0x7fffffff
+
+/**
+ * Which of a state's rotating rows shows at `now`. Each slot steps a random
+ * 1..n-1 rows ahead of the previous one, so it feels random but never repeats a
+ * row back-to-back, and every surface/frame agrees (pure function of the slot;
+ * the walk restarts from a hashed row every ROTATION_EPOCH_SLOTS, ~an hour).
+ */
+export function rotatingRow(rowNames: string[], now: number, slotMs: number): string {
+  const n = rowNames.length
+
+  if (n <= 1) {
+    return rowNames[0]
+  }
+
+  const slot = Math.floor(now / slotMs)
+  const epoch = Math.floor(slot / ROTATION_EPOCH_SLOTS) * ROTATION_EPOCH_SLOTS
+  let idx = slotHash(epoch) % n
+
+  for (let s = epoch + 1; s <= slot; s++) {
+    idx = (idx + 1 + (slotHash(s) % (n - 1))) % n
+  }
+
+  return rowNames[idx]
+}
+
+const STATE_ALIASES: Partial<Record<PetState, string[]>> = {
   idle: ['idle'],
   wave: ['wave', 'waving'],
   jump: ['jump', 'jumping'],
   run: ['run', 'running'],
   failed: ['failed'],
   review: ['review'],
-  waiting: ['waiting']
+  waiting: ['waiting'],
+  // Opt-in (pet.json `behaviors.sleep`); without it the idle row shows.
+  sleep: ['sleep', 'idle']
 }
 
 const ROW_TO_STATE: Record<string, PetState> = {
@@ -90,47 +113,6 @@ const ROW_TO_STATE: Record<string, PetState> = {
   waiting: 'waiting'
 }
 
-/**
- * Pick the running row + mirror for a horizontal travel direction.
- *
- * Codex sheets ship dedicated `running-left` / `running-right` locomotion rows
- * (already facing their way → no flip). Pets without them fall back to the
- * in-place `running`/`run` row, which faces left by convention, so rightward
- * travel is mirrored. Returns no `row` in that fallback case so the caller lets
- * `$petState` resolve it (and applies `mirror`).
- */
-export function roamWalkRow(dir: -1 | 0 | 1, stateRows?: string[]): { row?: string; mirror: boolean } {
-  if (dir === 0) {
-    return { mirror: false }
-  }
-
-  const rows = stateRows ?? DEFAULT_STATE_ROWS
-  const hasLeft = rows.includes('running-left')
-  const hasRight = rows.includes('running-right')
-
-  if (dir > 0) {
-    if (hasRight) {
-      return { mirror: false, row: 'running-right' }
-    }
-
-    if (hasLeft) {
-      return { mirror: true, row: 'running-left' }
-    }
-
-    return { mirror: true }
-  }
-
-  if (hasLeft) {
-    return { mirror: false, row: 'running-left' }
-  }
-
-  if (hasRight) {
-    return { mirror: true, row: 'running-right' }
-  }
-
-  return { mirror: false }
-}
-
 interface PetSpriteProps {
   info: PetInfo
   /** Opt in to pausing on blur; visible pets animate by default. */
@@ -138,7 +120,7 @@ interface PetSpriteProps {
   /** On-screen scale multiplier applied on top of the pet's native scale. */
   zoom?: number
   /**
-   * Force a specific animation state instead of reading the live `$petState`.
+   * Force a specific animation state instead of reading the live `$petSpriteTarget`.
    * Used by the generate-flow preview to showcase every row without driving (or
    * being driven by) the real agent activity that moves the floating mascot.
    */
@@ -150,9 +132,10 @@ interface PetSpriteProps {
 /**
  * Canvas renderer for a petdex spritesheet — the one piece that must be
  * TypeScript (the engine's decode/encode is Python). Draws the row matching the
- * live `$petState`, stepping `framesPerState` frames across a `loopMs` loop.
+ * live `$petSpriteTarget` (or a preview's overrides), stepping
+ * `framesPerState` frames across a `loopMs` loop.
  *
- * State is read from `$petState` via a ref + subscription rather than a prop,
+ * The target is read via a ref + subscription rather than a prop,
  * so the frequent activity-driven state changes during an agent turn update the
  * canvas (inside its RAF loop) WITHOUT triggering a React re-render. Combined
  * with `memo`, this component effectively never re-renders after mount until
@@ -160,7 +143,7 @@ interface PetSpriteProps {
  */
 function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUnfocused = false }: PetSpriteProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const stateRef = useRef<PetState>($petState.get())
+  const targetRef = useRef<PetSpriteTarget>($petSpriteTarget.get())
   const overrideRef = useRef<PetState | undefined>(stateOverride)
   const rowOverrideRef = useRef<string | undefined>(rowOverride)
   const kickAnimationRef = useRef<() => void>(() => undefined)
@@ -186,6 +169,9 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
   const loopMs = info.loopMs ?? DEFAULT_LOOP_MS
   const scale = (info.scale ?? DEFAULT_SCALE) * zoom
   const rows = info.stateRows ?? DEFAULT_STATE_ROWS
+  const rowOverrides = info.behaviors?.rows
+  const rowHolds = info.behaviors?.holdSeconds
+  const costumes = info.behaviors?.costumes
   const pixelRatio = useDevicePixelRatio()
 
   const drawW = Math.round(frameW * scale)
@@ -221,7 +207,7 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
     }
 
     // Track state via subscription, not a prop — no re-render on activity ticks.
-    stateRef.current = $petState.get()
+    targetRef.current = $petSpriteTarget.get()
 
     let raf = 0
     let wakeTimer = 0
@@ -232,6 +218,21 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
     let drawnRow = -1
     let activeRow = -1
     let activeCount = -1
+
+    // Costume change (pet.json `costumes`): a once-only intro row played before
+    // the newly active row loops, e.g. a hat swap. Unlisted rows keep the last look.
+    const costumeOfRow = new Map<string, string>()
+
+    for (const [name, spec] of Object.entries(costumes ?? {})) {
+      for (const rowName of spec.rows ?? []) {
+        if (!costumeOfRow.has(rowName)) {
+          costumeOfRow.set(rowName, name)
+        }
+      }
+    }
+
+    let lastCostume: string | undefined
+    let intro: { row: number; count: number } | null = null
     let pauseController: ReturnType<typeof createRendererLoopPauseController> | null = null
 
     const rendererPaused = () => pauseController?.isPaused() ?? document.visibilityState === 'hidden'
@@ -293,6 +294,21 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
       kickAnimation()
     }
 
+    // pet.json `behaviors`: the rows each state cycles through (only ones the sheet has), and their hold.
+    const cycles = new Map(
+      Object.entries(rowOverrides ?? {}).map(([s, names]) => [
+        s,
+        { holdMs: (rowHolds?.[s as PetState] ?? 0) * 1000 || ROW_HOLD_MS, names: names.filter(n => rows.includes(n)) }
+      ])
+    )
+
+    // Wall-clock slots, so remounts and every surface stay in step.
+    const overrideRow = (s: PetState): string | undefined => {
+      const cycle = cycles.get(s)
+
+      return cycle?.names.length ? rotatingRow(cycle.names, Date.now(), cycle.holdMs) : undefined
+    }
+
     const rowIndexForState = (s: PetState): number => {
       for (const key of STATE_ALIASES[s] ?? [s]) {
         const idx = rows.indexOf(key)
@@ -309,6 +325,12 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
     // with no real frames (ragged sheet, empty row) falls back to idle rather
     // than flashing blank padding.
     const resolve = (s: PetState): { row: number; count: number } => {
+      const override = overrideRow(s)
+
+      if (override) {
+        return resolveRow(override)
+      }
+
       const real = framesByState?.[s] ?? frames
 
       if (real > 0) {
@@ -337,10 +359,29 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
         return
       }
 
-      const forcedRow = rowOverrideRef.current
-      const { row, count } = forcedRow ? resolveRow(forcedRow) : resolve(overrideRef.current ?? stateRef.current)
+      const forcedRow = rowOverrideRef.current ?? (overrideRef.current ? undefined : targetRef.current.row)
+      const { row, count } = forcedRow ? resolveRow(forcedRow) : resolve(overrideRef.current ?? targetRef.current.state)
+
+      // A handling state / plugin reaction wins over costumes the way it wins
+      // over agent state: it shows at once (any running intro is cut) and leaves
+      // the costume bookkeeping alone, so returning to the same look plays no
+      // intro and a look that changed meanwhile gets its intro afterwards.
+      const posed = !forcedRow && overrideRef.current === undefined && $petPosing.get()
+
+      if (posed) {
+        intro = null
+      }
 
       if (row !== activeRow || count !== activeCount) {
+        if (row !== activeRow && !posed) {
+          const costume = costumeOfRow.get(rows[row] ?? '')
+          const introName = costume && lastCostume && costume !== lastCostume ? costumes?.[costume]?.intro : undefined
+          // A forced row is the roam (walk / hop, from $petSpriteTarget.row): the pet is already
+          // moving, so it switches look at once instead of playing an intro on the spot mid-stride.
+          intro = introName && !forcedRow && rows.includes(introName) ? resolveRow(introName) : null
+          lastCostume = costume ?? lastCostume
+        }
+
         activeRow = row
         activeCount = count
         frame = 0
@@ -350,14 +391,20 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
 
       // Per-state step keeps every state's loop ~loopMs even when frame counts
       // differ; counts vary per row so derive the cadence here, not once.
-      const stepMs = loopMs / count
-
-      if (now - lastStep >= stepMs) {
+      if (now - lastStep >= loopMs / (intro ? intro.count : count)) {
         frame += 1
         lastStep = now
       }
 
-      frame %= count
+      if (intro && frame >= intro.count) {
+        // Intro done: hand over to the row it introduced, from its first frame.
+        intro = null
+        frame = 0
+      }
+
+      const drawRow = intro ? intro.row : row
+      const drawCount = intro ? intro.count : count
+      frame %= drawCount
 
       if (!image.complete || image.naturalWidth <= 0) {
         return
@@ -365,9 +412,9 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
 
       // Only touch the canvas when the visible cell actually changes. The RAF
       // wakes when a sprite cell is due, so the idle path avoids a 60Hz loop.
-      if (frame !== drawnFrame || row !== drawnRow) {
+      if (frame !== drawnFrame || drawRow !== drawnRow) {
         const sx = frame * frameW
-        const sy = row * frameH
+        const sy = drawRow * frameH
         ctx.clearRect(0, 0, canvas.width, canvas.height)
         // Smooth (bicubic) upscale: petdex sheets are illustration art, not
         // pixel art — nearest-neighbour makes zoomed frames look blocky.
@@ -375,16 +422,16 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
         ctx.imageSmoothingQuality = 'high'
         ctx.drawImage(image, sx, sy, frameW, frameH, 0, 0, backingW, backingH)
         drawnFrame = frame
-        drawnRow = row
+        drawnRow = drawRow
       }
 
-      scheduleFrame(Math.max(0, stepMs - (now - lastStep)))
+      scheduleFrame(Math.max(0, loopMs / drawCount - (now - lastStep)))
     }
 
     kickAnimationRef.current = kickAnimation
 
-    const unsubState = $petState.listen(next => {
-      stateRef.current = next
+    const unsubState = $petSpriteTarget.listen(next => {
+      targetRef.current = next
       kickAnimation()
     })
 
@@ -400,7 +447,22 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
       pauseController?.dispose()
       unsubState()
     }
-  }, [image, frameW, frameH, frames, framesByState, framesByRow, loopMs, backingW, backingH, rows, pauseWhenUnfocused])
+  }, [
+    image,
+    frameW,
+    frameH,
+    frames,
+    framesByState,
+    framesByRow,
+    loopMs,
+    backingW,
+    backingH,
+    rows,
+    rowOverrides,
+    rowHolds,
+    costumes,
+    pauseWhenUnfocused
+  ])
 
   return (
     <canvas
