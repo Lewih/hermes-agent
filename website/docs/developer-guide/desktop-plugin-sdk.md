@@ -1427,7 +1427,7 @@ ctx.pet.clear(id?)                         // drop one line (or all of yours)
 ctx.pet.visible                            // ReadableAtom<boolean> — is a pet on screen?
 ctx.pet.asleep                             // ReadableAtom<boolean> — is the pet napping?
 ctx.pet.onInteract((kind, { asleep }) => …) // 'poke' | 'pickup' | 'drop' | 'land' → unsubscribe
-ctx.pet.react('jump', { ms? })             // briefly play a state's row → cancel
+ctx.pet.react('jump', { ms? })             // briefly play a state's row (or a pet.json row by name) → cancel
 ctx.runAction('view.showBrowser')          // run a built-in app action → { ok: true } | { ok: false, reason, error }
 ctx.listActions()                          // [{ id, label, category }] — the ids runAction accepts
 host.navigate('/route')                    // hash-route navigation
@@ -1784,7 +1784,7 @@ interface PluginPet {
   visible: ReadableAtom<boolean>
   asleep: ReadableAtom<boolean>
   onInteract(listener: (kind: 'poke' | 'pickup' | 'drop' | 'land', info: { asleep: boolean }) => void): () => void
-  react(state: PetState, options?: { ms?: number }): () => void
+  react(name: PetState | (string & {}), options?: { ms?: number }): () => void
 }
 ```
 
@@ -1839,6 +1839,11 @@ register(ctx) {
   `failed`, `waiting` or a sleeping pet. The latest reaction from any plugin wins; the
   returned function cancels it, and unloading clears it. It shows in the
   popped-out overlay too.
+- **`react(rowName, { ms? })`** plays that exact row of the active pet's
+  sheet instead (e.g. `'munching'`), with the same timing and rules. Any
+  name in the pet.json `stateRows` works except `running-left` /
+  `running-right` (reserved for roaming); an unknown name is a no-op, and the
+  reaction ends if the pet is switched to one without that row.
 
 For actions, use a palette command, a status-bar item, or your own pane.
 

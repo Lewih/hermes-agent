@@ -5,6 +5,7 @@ import { PetBubble } from '@/components/pet/pet-bubble'
 import {
   $petActivity,
   $petSpriteTarget,
+  clearPetReaction,
   petInteract,
   type PetInteractInfo,
   type PetInteraction,
@@ -252,6 +253,19 @@ describe('ctx.pet.onInteract / ctx.pet.react', () => {
     expect($petSpriteTarget.get().state).toBe('idle')
   })
 
+  it('plays a row of the pet by name until unload; running rows stay reserved', () => {
+    setPetInfo({ ...PET, stateRows: ['idle', 'laptop', 'running-right'] })
+    const { ctx, unload } = plugin()
+
+    ctx.pet.react('running-right', { ms: 5_000 })
+    expect($petSpriteTarget.get().row).toBeUndefined()
+
+    ctx.pet.react('laptop', { ms: 5_000 })
+    expect($petSpriteTarget.get().row).toBe('laptop')
+    unload()
+    expect($petSpriteTarget.get().row).toBeUndefined()
+  })
+
   it('ignores a state name that is not a pet state', () => {
     const { ctx } = plugin()
 
@@ -365,6 +379,11 @@ describe('pop-out overlay', () => {
 
     cancel()
     expect(pushState.mock.calls.at(-1)?.[0]).toMatchObject({ pluginReaction: null })
+
+    setPetInfo({ ...PET, stateRows: ['idle', 'munching'] })
+    ctx.pet.react('munching', { ms: 5_000 })
+    expect(pushState.mock.calls.at(-1)?.[0]).toMatchObject({ pluginReaction: { owner: id, row: 'munching' } })
+    clearPetReaction(id)
     $petActivity.set({})
   })
 })

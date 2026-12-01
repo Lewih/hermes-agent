@@ -118,8 +118,8 @@ export interface PluginPet {
   asleep: ReadableAtom<boolean>
   /** Hear the user handle the in-window pet (see the SDK docs). Returns an unsubscribe; removed on unload. */
   onInteract: (listener: (kind: PetInteraction, info: PetInteractInfo) => void) => () => void
-  /** Briefly play a state's row (see the SDK docs). Returns a cancel; cleared on unload. */
-  react: (state: PetState, options?: PetReactOptions) => () => void
+  /** Briefly play a state's row, or a row of the pet's sheet by name (see the SDK docs). Returns a cancel; cleared on unload. */
+  react: (name: PetState | (string & {}), options?: PetReactOptions) => () => void
 }
 
 export interface PetReactOptions {
@@ -333,10 +333,10 @@ function createPluginPet(pluginId: string, track: (dispose: () => void) => () =>
     visible: $petActive,
     asleep: $petAsleep,
     onInteract: listener => track(onPetInteract(listener)),
-    react: (state, options) => {
+    react: (name, options) => {
       trackOnce()
 
-      return reactPet(pluginId, state, options?.ms)
+      return reactPet(pluginId, name, options?.ms)
     }
   }
 }

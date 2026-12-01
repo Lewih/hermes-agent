@@ -7,6 +7,8 @@ import {
   $petAtRest,
   $petHandling,
   $petMotion,
+  $petPluginReaction,
+  $petPosing,
   $petRoamDir,
   $petSpriteTarget,
   $petState,
@@ -278,6 +280,41 @@ describe('$petSpriteTarget: handling states and plugin reactions over the live s
     stopNap()
 
     expect([$petHandling.get(), asleep, $petActivity.get().sleepy]).toEqual([played, [true], false])
+  })
+
+  it('plays a pet.json row by name; roaming rows and unknown names are no-ops', () => {
+    vi.useFakeTimers()
+    setPetInfo({ enabled: true, loopMs: 1000, stateRows: ['idle', 'munching', 'running-left', 'running-right'] })
+
+    reactPet('a', 'munching')
+    expect($petSpriteTarget.get()).toMatchObject({ row: 'munching' })
+    expect($petPosing.get()).toBe(true)
+    vi.advanceTimersByTime(1000)
+    expect($petSpriteTarget.get()).toEqual({ row: undefined, state: 'idle' })
+
+    for (const name of ['running-left', 'running-right', 'dance', 'constructor']) {
+      reactPet('a', name)
+      expect($petSpriteTarget.get()).toEqual({ row: undefined, state: 'idle' })
+      expect($petPosing.get()).toBe(false)
+    }
+  })
+
+  it('a row reaction never shows over sleep, and drops when the new pet lacks the row', () => {
+    setPetInfo({ enabled: true, stateRows: ['idle', 'munching'] })
+
+    $petActivity.set({ sleepy: true })
+    reactPet('a', 'munching', 5000)
+    expect($petSpriteTarget.get()).toEqual({ row: undefined, state: 'sleep' })
+
+    $petActivity.set({})
+    expect($petSpriteTarget.get()).toMatchObject({ row: 'munching' })
+
+    setPetInfo({ enabled: true, stateRows: ['idle'] })
+    expect($petSpriteTarget.get()).toEqual({ row: undefined, state: 'idle' })
+    expect($petPosing.get()).toBe(false)
+
+    clearPetReaction('a')
+    expect($petPluginReaction.get()).toBeNull()
   })
 
   it("cancels early, and an unload clears only that plugin's reaction", () => {

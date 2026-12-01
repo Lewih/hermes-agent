@@ -374,8 +374,17 @@ export function petInteract(kind: PetInteraction): void {
 /** A plugin's brief reaction (`ctx.pet.react`): the latest call wins. */
 export interface PetPluginReaction {
   owner: string
+  /** A pet.json row played by name; `state` is then `idle`. */
+  row?: string
   state: PetState
 }
+
+// The roam owns the directional walk rows: a plugin can't play them.
+const ROAM_ROWS: ReadonlySet<string> = new Set(['running-left', 'running-right'])
+
+/** `row` is a row of the active pet's sheet that a plugin may play. */
+const playableRow = (row: string, info = $petInfo.get()): boolean =>
+  !ROAM_ROWS.has(row) && Boolean(info.stateRows?.includes(row))
 
 export const $petPluginReaction = atom<PetPluginReaction | null>(null)
 const PET_REACT_MAX_MS = 10_000
@@ -391,13 +400,15 @@ const endReaction = (matches: (r: PetPluginReaction) => boolean) => {
   }
 }
 
-/** Play `state`'s row for `ms` (default one animation loop, capped). Returns a cancel. */
-export function reactPet(owner: string, state: PetState, ms?: number): () => void {
-  if (!(PET_STATES as readonly string[]).includes(state)) {
+/** Play a state's row, or a pet.json row by name, for `ms` (default one animation loop, capped). Returns a cancel. */
+export function reactPet(owner: string, name: string, ms?: number): () => void {
+  const isState = (PET_STATES as readonly string[]).includes(name)
+
+  if (!isState && !playableRow(name)) {
     return () => {}
   }
 
-  const reaction = { owner, state }
+  const reaction: PetPluginReaction = isState ? { owner, state: name as PetState } : { owner, row: name, state: 'idle' }
   const end = () => endReaction(r => r === reaction)
 
   clearTimeout(reactionTimer)
@@ -432,8 +443,9 @@ export const $petAsleep = computed($petState, state => state === 'sleep')
 // something real wakes it: a plugin reaction never shows over them.
 const REACTION_BLOCKED: ReadonlySet<PetState> = new Set<PetState>(['failed', 'waiting', 'sleep'])
 
-const $petShownReaction = computed([$petState, $petPluginReaction], (state, reaction) =>
-  reaction && !REACTION_BLOCKED.has(state) ? reaction.state : null
+// A row reaction drops if the active pet changed to one without that row.
+const $petShownReaction = computed([$petState, $petPluginReaction, $petInfo], (state, reaction, info) =>
+  reaction && !REACTION_BLOCKED.has(state) && (!reaction.row || playableRow(reaction.row, info)) ? reaction : null
 )
 
 /** The user is handling the pet or a reaction plays: the wander holds still, so it only moves on a walk / hop row. */
@@ -458,11 +470,11 @@ export interface PetSpriteTarget {
 export const $petSpriteTarget = computed(
   [$petState, $petHandling, $petShownReaction, $petInfo, $petRoamDir, $petMotion],
   (state, handling, reaction, info, dir, motion): PetSpriteTarget => {
-    const pose = (handling && petMaps(handling, info) ? handling : null) ?? reaction
+    const pose = handling && petMaps(handling, info) ? { row: undefined, state: handling } : reaction
     const art = info.behaviors?.facing
 
     if (pose) {
-      return { mirror: dir ? mirrorToFace(dir, art) : undefined, state: pose }
+      return { mirror: dir ? mirrorToFace(dir, art) : undefined, row: pose.row, state: pose.state }
     }
 
     const walk = roamWalkRow(dir, info.stateRows, art)

@@ -339,8 +339,9 @@ function PetSpriteImpl({ info, zoom = 1, stateOverride, rowOverride, pauseWhenUn
       // A handling state / plugin reaction wins over costumes the way it wins
       // over agent state: it shows at once (any running intro is cut) and leaves
       // the costume bookkeeping alone, so returning to the same look plays no
-      // intro and a look that changed meanwhile gets its intro afterwards.
-      const posed = !forcedRow && overrideRef.current === undefined && $petPosing.get()
+      // intro and a look that changed meanwhile gets its intro afterwards. A
+      // reaction may force a row too (the roam only forces rows when not posing).
+      const posed = rowOverrideRef.current === undefined && overrideRef.current === undefined && $petPosing.get()
 
       if (posed) {
         intro = null
